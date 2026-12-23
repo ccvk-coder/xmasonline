@@ -1066,7 +1066,7 @@
       </section>
 
       <!-- Background Holiday Audio (Loops continuously after Tap to Enter) -->
-      <audio id="holiday-audio" loop preload="metadata"></audio>
+      <audio id="holiday-audio" loop preload="auto"></audio>
 
       <!-- ===================================================================
            SECTION 2: PERSONAL HANDWRITTEN MESSAGE
@@ -1217,9 +1217,9 @@
          keep the site working cleanly with zero broken images or errors.
          ===================================================================== */
       const SITE_CONFIG = {
-        // [SONG FILE] Path or URL to your MP3/OGG/WAV file (e.g. "assets/my-christmas-song.mp3").
+        // [SONG FILE] Path or URL to your MP3/OGG/WAV file (e.g. "bg-music.mp3").
         // Plays on a continuous loop after Tap to Enter. Leave as "[SONG FILE]" for the built-in music box.
-        songFile: "[SONG FILE]",
+        songFile: "bg-music.mp3",
 
         // [YOUR NAME] Signature shown at the end of the personal greeting card.
         yourName: "Kyle",
@@ -1431,6 +1431,9 @@
       /* =====================================================================
          5. SPLASH ENTRANCE & LOOPING HOLIDAY AUDIO
          ===================================================================== */
+      const BASE_AUDIO_VOLUME = 0.75;
+      let usedAudioFallback = false;
+
       function prepareHolidayAudio() {
         const useBuiltin =
           !SITE_CONFIG.songFile ||
@@ -1442,11 +1445,12 @@
             generatedTrackUrl = buildMusicBoxWavUrl();
           }
           audioEl.src = generatedTrackUrl;
+          usedAudioFallback = true;
         } else {
           audioEl.src = SITE_CONFIG.songFile;
         }
         audioEl.loop = true;
-        audioEl.volume = 0.75;
+        audioEl.volume = BASE_AUDIO_VOLUME;
       }
 
       function startHolidaySong() {
@@ -1454,6 +1458,7 @@
         if (!audioEl.src) prepareHolidayAudio();
         audioEl.loop = true;
         audioEl.muted = false;
+        audioEl.volume = BASE_AUDIO_VOLUME;
         audioEl.currentTime = 0;
         const playPromise = audioEl.play();
         if (playPromise && typeof playPromise.catch === "function") {
@@ -1646,9 +1651,40 @@
       }
 
       /* =====================================================================
-         10. LOOPING BACKGROUND AUDIO ERROR GUARD
+         10. LOOPING BACKGROUND AUDIO SMOOTH FADE & ERROR GUARD
          ===================================================================== */
+      audioEl.addEventListener("timeupdate", () => {
+        if (audioEl.paused || !isFinite(audioEl.duration) || audioEl.duration <= 4) return;
+        const t = audioEl.currentTime;
+        const remaining = audioEl.duration - t;
+        let factor = 1;
+        if (t < 0.6) {
+          factor = Math.max(0.15, t / 0.6);
+        } else if (remaining < 2.2) {
+          factor = Math.max(0.08, remaining / 2.2);
+        }
+        try {
+          audioEl.volume = BASE_AUDIO_VOLUME * factor;
+        } catch (err) {
+          // Ignore on platforms where HTMLMediaElement.volume is read-only (e.g. iOS Safari)
+        }
+      });
+
       audioEl.addEventListener("error", () => {
+        if (!usedAudioFallback) {
+          usedAudioFallback = true;
+          if (!generatedTrackUrl) {
+            generatedTrackUrl = buildMusicBoxWavUrl();
+          }
+          audioEl.src = generatedTrackUrl;
+          audioEl.loop = true;
+          audioEl.volume = BASE_AUDIO_VOLUME;
+          if (hasEnteredWorld) {
+            const p = audioEl.play();
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          }
+          return;
+        }
         if (audioEl.getAttribute("src")) {
           audioFailed = true;
         }
@@ -1727,6 +1763,7 @@
       /* =====================================================================
          13. INITIALIZE PAGE
          ===================================================================== */
+      prepareHolidayAudio();
       renderStringLights();
       renderPersonalAndGcash();
       initTreeOrnaments();
